@@ -1,0 +1,5 @@
+{
+  "name": "Inpaint PoC",
+  "description": "Interactive image object recognition and removal using web-native segmentation and Gemini API.",
+  "requestFramePermissions": []
+}
