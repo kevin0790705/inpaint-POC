@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Upload, Eraser, Loader2, Image as ImageIcon, RefreshCcw, MousePointer2, Scissors, ZoomIn, ZoomOut, Maximize, PlusSquare, Trash2, Save, History, Download } from 'lucide-react';
+import { Upload, Eraser, Loader2, Image as ImageIcon, RefreshCcw, MousePointer2, Scissors, ZoomIn, ZoomOut, Maximize, PlusSquare, Trash2, Save, History, Download, Zap } from 'lucide-react';
 import { 
   floodFill, 
   applyHighlight, 
@@ -209,11 +209,31 @@ export default function App() {
     try {
       if (mode === 'region') {
         const newMask = floodFill(originalImageDataRef.current, x, y, 60);
-        setMask(newMask);
         
-        const highlightedData = applyHighlight(originalImageDataRef.current, newMask, [255, 0, 0, 128]);
-        const ctx = canvas.getContext('2d');
-        ctx?.putImageData(highlightedData, 0, 0);
+        if (isMultiSelectMode && mask) {
+          let combinedMask = new Uint8Array(newMask.length);
+          let hasSelection = false;
+          for (let i = 0; i < combinedMask.length; i++) {
+            combinedMask[i] = mask[i] ^ newMask[i];
+            if (combinedMask[i] === 1) hasSelection = true;
+          }
+          
+          if (hasSelection) {
+            setMask(combinedMask);
+            const highlightedData = applyHighlight(originalImageDataRef.current, combinedMask, [255, 0, 0, 128]);
+            const ctx = canvas.getContext('2d');
+            ctx?.putImageData(highlightedData, 0, 0);
+          } else {
+            setMask(null);
+            const ctx = canvas.getContext('2d');
+            ctx?.putImageData(originalImageDataRef.current, 0, 0);
+          }
+        } else {
+          setMask(newMask);
+          const highlightedData = applyHighlight(originalImageDataRef.current, newMask, [255, 0, 0, 128]);
+          const ctx = canvas.getContext('2d');
+          ctx?.putImageData(highlightedData, 0, 0);
+        }
       } else {
         // Line mode
         if (!skeletonRef.current || !junctionsRef.current) return;
@@ -414,13 +434,13 @@ export default function App() {
               <Eraser className="w-4 h-4" />
               橡皮擦
             </button>
-            {mode === 'line' && (
+            {(mode === 'line' || mode === 'region') && (
               <>
                 <div className="w-px h-6 bg-white/20 self-center mx-1" />
                 <button
                   onClick={() => setIsMultiSelectMode(!isMultiSelectMode)}
                   className={`flex items-center gap-2 px-4 py-2 text-sm font-bold uppercase tracking-wider rounded-md transition-colors ${isMultiSelectMode ? 'bg-[#00FF00] text-black' : 'text-white/50 hover:text-white hover:bg-white/10'}`}
-                  title="開啟後可連續點選多條線段"
+                  title={mode === 'line' ? "開啟後可連續點選多條線段" : "開啟後可連續點選多個區域"}
                 >
                   <PlusSquare className="w-4 h-4" />
                   連續選取
@@ -554,7 +574,7 @@ export default function App() {
               <div className="bg-[#00FF00]/10 border border-[#00FF00]/30 p-6 flex flex-col items-center justify-center gap-2 text-center">
                 <span className="text-xs uppercase tracking-widest text-[#00FF00]">狀態</span>
                 <span className="text-xl font-bold uppercase tracking-tight text-white">
-                  已選取{mode === 'region' ? '區域' : '線段'}
+                  已選取{mode === 'line' ? '線段' : '區域'}
                 </span>
               </div>
             ) : (
@@ -615,6 +635,7 @@ export default function App() {
           </section>
         </div>
       </main>
+
     </div>
   );
 }

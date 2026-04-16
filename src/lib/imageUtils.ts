@@ -172,7 +172,62 @@ export function applySmartRemoval(
   const result = new ImageData(new Uint8ClampedArray(originalData.data), width, height);
   const data = originalData.data;
 
-  // 1. Identify "Other Internal" white pixels
+  // 1. Check if background is selected
+  let bgOverlap = 0;
+  let bgTotal = 0;
+  for (let i = 0; i < width * height; i++) {
+    if (backgroundMask[i] === 1) {
+      bgTotal++;
+      if (selectedMask[i] === 1) bgOverlap++;
+    }
+  }
+  const isBgSelected = bgTotal > 0 && (bgOverlap / bgTotal > 0.5);
+
+  // 2. Create filledSelectedMask (Fill holes in selectedMask)
+  const filledSelectedMask = new Uint8Array(width * height);
+  if (isBgSelected) {
+    for (let i = 0; i < width * height; i++) {
+      filledSelectedMask[i] = selectedMask[i];
+    }
+  } else {
+    const outsideMask = new Uint8Array(width * height);
+    const queue = new Int32Array(width * height * 2);
+    let head = 0;
+    let tail = 0;
+
+    for (let i = 0; i < width * height; i++) {
+      if (backgroundMask[i] === 1 && selectedMask[i] === 0) {
+        outsideMask[i] = 1;
+        queue[tail++] = i % width;
+        queue[tail++] = Math.floor(i / width);
+      }
+    }
+
+    while (head < tail) {
+      const x = queue[head++];
+      const y = queue[head++];
+      
+      const neighbors = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
+      for (const [nx, ny] of neighbors) {
+        if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
+          const nIdx = ny * width + nx;
+          if (outsideMask[nIdx] === 0 && selectedMask[nIdx] === 0) {
+            outsideMask[nIdx] = 1;
+            queue[tail++] = nx;
+            queue[tail++] = ny;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < width * height; i++) {
+      if (outsideMask[i] === 0) {
+        filledSelectedMask[i] = 1;
+      }
+    }
+  }
+
+  // 3. Identify "Other Internal" white pixels
   const otherInternal = new Uint8Array(width * height);
   for (let i = 0; i < width * height; i++) {
     const p = i * 4;
@@ -183,20 +238,21 @@ export function applySmartRemoval(
     // A pixel is considered "white space" if it's bright enough
     const isWhite = r > 200 && g > 200 && b > 200;
     
-    if (isWhite && selectedMask[i] === 0 && backgroundMask[i] === 0) {
+    // MUST use filledSelectedMask to exclude white holes inside the selection
+    if (isWhite && filledSelectedMask[i] === 0 && backgroundMask[i] === 0) {
       otherInternal[i] = 1;
     }
   }
 
-  // 2. Create Protection Zone (dilate otherInternal)
+  // 4. Create Protection Zone (dilate otherInternal)
   // Radius 6 is strong enough to protect thick shared borders and their anti-aliasing
   const protectionZone = dilateMask(otherInternal, width, height, 6);
 
-  // 3. Create Removal Zone (dilate selectedMask)
+  // 5. Create Removal Zone (dilate filledSelectedMask)
   // Radius 7 ensures it slightly overlaps the protection zone and fully covers outer borders
-  const removalZone = dilateMask(selectedMask, width, height, 7);
+  const removalZone = dilateMask(filledSelectedMask, width, height, 7);
 
-  // 4. Apply removal
+  // 6. Apply removal
   for (let i = 0; i < width * height; i++) {
     // If it's in the removal zone but NOT protected by another internal part
     if (removalZone[i] === 1 && protectionZone[i] === 0) {
@@ -549,3 +605,4 @@ export function getSmartLineMask(
   }
   return finalMask;
 }
+
